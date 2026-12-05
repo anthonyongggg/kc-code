@@ -2,6 +2,9 @@
 [build]
   publish = "site"
   functions = "netlify/functions"
+  # 只有 site/、netlify/、netlify.toml 有改動先部署。你上載 .py/.html 嗰次會跳過，
+  # 等 GitHub Actions 生成新報告嗰次 commit 先部署，每次上載淨係用一次額度。
+  ignore = "git diff --quiet $CACHED_COMMIT_REF $COMMIT_REF -- site netlify netlify.toml"
 
 # 令前端原本打 /api/xxx 嘅 request 轉去對應嘅 function (前端唔使改)
 [[redirects]]
@@ -17,4 +20,14 @@
 [[redirects]]
   from = "/api/pe-compare"
   to = "/.netlify/functions/pe-compare"
+  status = 200
+
+[[redirects]]
+  from = "/api/movers"
+  to = "/.netlify/functions/movers"
+  status = 200
+
+[[redirects]]
+  from = "/api/candles"
+  to = "/.netlify/functions/candles"
   status = 200

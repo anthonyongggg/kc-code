@@ -896,6 +896,85 @@ def compute_yield_curve():
         return {"error": str(e)}
 
 
+def compute_mover(sym):
+    """短炒掃描: 計一隻股票今日(含盤前盤後)升跌%、近60日日波幅σ、Z分數。
+    同 netlify/functions/movers.js 做緊同一樣嘅嘢，等你可以喺本機測試。"""
+    import math
+    t = yf.Ticker(sym)
+    intra = t.history(period="1d", interval="1m", prepost=True, auto_adjust=False)
+    daily = t.history(period="4mo", interval="1d", auto_adjust=False)
+    intra = intra.dropna(subset=["Close"])
+    if intra.empty:
+        raise ValueError("冇分鐘數據")
+    day = intra.index[-1].date()
+    prev = daily[[d.date() < day for d in daily.index]]["Close"].dropna()   # 今日(移動日)之前完整嘅日線
+    if len(prev) < 2:
+        raise ValueError("日線數據不足")
+    prev_close = float(prev.iloc[-1])
+    last = float(intra["Close"].iloc[-1])
+    last_ts = intra.index[-1]
+    mins = last_ts.hour * 60 + last_ts.minute
+    session = "pre" if 240 <= mins < 570 else "regular" if 570 <= mins < 960 else "post" if 960 <= mins < 1200 else "closed"
+    pre_vol = post_vol = 0
+    for ts, v in zip(intra.index, intra["Volume"]):
+        m = ts.hour * 60 + ts.minute
+        if 240 <= m < 570: pre_vol += int(v)
+        elif 960 <= m < 1200: post_vol += int(v)
+    rets = (prev / prev.shift(1) - 1).dropna().tail(60)
+    sigma = float(rets.std()) if len(rets) >= 20 else None   # pandas std = 樣本標準差 (ddof=1)
+    move = last / prev_close - 1
+    z = (move / sigma) if sigma else None
+    prob = 0.5 * math.erfc(abs(z) / math.sqrt(2)) if z is not None else None
+    market_cap = None
+    try:
+        fi = t.fast_info
+        market_cap = fi.get("marketCap") if hasattr(fi, "get") else None
+        if market_cap is None and hasattr(fi, "get"):
+            market_cap = fi.get("market_cap")
+        market_cap = float(market_cap) if market_cap is not None else None
+    except Exception:
+        market_cap = None
+    return {
+        "ticker": sym, "marketCap": market_cap, "session": session, "last": last, "prevClose": prev_close,
+        "movePct": move * 100, "sigmaPct": None if sigma is None else sigma * 100,
+        "z": z, "probOneSided": prob, "preVolume": pre_vol, "postVolume": post_vol,
+        "lastTime": last_ts.isoformat(),
+    }
+
+
+def compute_candles(sym):
+    """1 分鐘 K 線 (含盤前盤後)，同 netlify/functions/candles.js 一樣；m = 當地(美東)時間第幾分鐘，04:00 = 240。"""
+    t = yf.Ticker(sym)
+    intra = t.history(period="1d", interval="1m", prepost=True, auto_adjust=False).dropna(subset=["Close"])
+    if intra.empty:
+        raise ValueError("冇分鐘數據")
+    day = intra.index[-1].date()
+    daily = t.history(period="1mo", interval="1d", auto_adjust=False)
+    prev = daily[[d.date() < day for d in daily.index]]["Close"].dropna()
+    candles = []
+    for ts, row in intra.iterrows():
+        candles.append({"m": ts.hour * 60 + ts.minute, "o": round(float(row["Open"]), 4), "h": round(float(row["High"]), 4),
+                        "l": round(float(row["Low"]), 4), "c": round(float(row["Close"]), 4), "v": int(row["Volume"])})
+    return {"ticker": sym, "prevClose": float(prev.iloc[-1]) if len(prev) else None, "date": str(day), "candles": candles}
+
+
+def compute_movers(tickers):
+    """一批 ticker 並行計算 (最多20隻)，回傳 {"results": [...], "errors": [...]}"""
+    from concurrent.futures import ThreadPoolExecutor
+    tickers = [t for t in tickers if re.match(r"^[A-Z0-9.\-^=]{1,12}$", t)][:20]
+    results, errors = [], []
+    def one(sym):
+        try:
+            return compute_mover(sym), None
+        except Exception as e:
+            return None, sym + ": " + str(e)
+    with ThreadPoolExecutor(max_workers=6) as ex:
+        for r, e in ex.map(one, tickers):
+            if r: results.append(r)
+            if e: errors.append(e)
+    return {"results": results, "errors": errors}
+
+
 def compute_mstr_nav():
     """回傳 MSTR 嘅 (a) 股價 / BTC 價 比率歷史 (sats 計), (b) 最新簡化 mNAV 快照。
     簡化 mNAV = 市值 / (持幣量 x BTC價)，唔計債務、優先股同現金，
@@ -915,6 +994,15 @@ def compute_mstr_nav():
         m_last, b_last = float(df["m"].iloc[-1]), float(df["b"].iloc[-1])
         btc_value = MSTR_BTC_HELD * b_last
         mcap = MSTR_SHARES_OUT * m_last
+        # Yahoo 提供嘅市值同企業價值 (EV)。Strategy 官方 mNAV = EV / BTC 價值。
+        # 持幣量 Yahoo 冇，所以 btc_value 仍然用上面手填嘅 MSTR_BTC_HELD。
+        y_mcap = y_ev = None
+        try:
+            info = yf.Ticker("MSTR").info or {}
+            y_mcap = info.get("marketCap")
+            y_ev = info.get("enterpriseValue")
+        except Exception:
+            pass
         return {
             "dates": [d.strftime("%Y-%m-%d") for d in df.index],
             "ratio_sats": [round(float(x), 1) for x in ratio],
@@ -923,6 +1011,9 @@ def compute_mstr_nav():
             "btc_held": MSTR_BTC_HELD, "shares_out": MSTR_SHARES_OUT,
             "btc_value": btc_value, "market_cap": mcap,
             "mnav": round(mcap / btc_value, 3),
+            "yahoo_market_cap": y_mcap, "yahoo_ev": y_ev,
+            "mnav_yahoo": round(y_mcap / btc_value, 3) if y_mcap else None,
+            "mnav_ev": round(y_ev / btc_value, 3) if y_ev else None,
             "nav_per_share": round(btc_value / MSTR_SHARES_OUT, 2),
         }
     except Exception as e:
@@ -1148,6 +1239,12 @@ def start_local_server_and_open(docs_dir, port, filename):
             if parsed.path == "/api/risk-return":
                 self._handle_risk_return_api(parsed)
                 return
+            if parsed.path == "/api/movers":
+                self._handle_movers_api(parsed)
+                return
+            if parsed.path == "/api/candles":
+                self._handle_candles_api(parsed)
+                return
             # 唔係已知 API endpoint 嘅 request，交返俾原本嘅
             # SimpleHTTPRequestHandler 處理 (即係 serve 靜態檔案)。
             super().do_GET()
@@ -1286,6 +1383,37 @@ def start_local_server_and_open(docs_dir, port, filename):
                 self.wfile.write(json.dumps(
                     {"error": "計算PE數據時出錯: " + str(e)}
                 ).encode("utf-8"))
+
+        def _handle_candles_api(self, parsed):
+            """1分鐘K線: /api/candles?ticker=NVDA"""
+            qs = urllib.parse.parse_qs(parsed.query)
+            ticker = (qs.get("ticker", [""])[0] or "").strip().upper()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.end_headers()
+            try:
+                if not re.match(r"^[A-Z0-9.\-^=]{1,12}$", ticker):
+                    raise ValueError("代號格式不正確")
+                self.wfile.write(json.dumps(compute_candles(ticker), ensure_ascii=False).encode("utf-8"))
+            except Exception as e:
+                self.wfile.write(json.dumps({"error": str(e)}, ensure_ascii=False).encode("utf-8"))
+
+        def _handle_movers_api(self, parsed):
+            """短炒掃描: /api/movers?tickers=A,B,C (一批最多20隻)"""
+            qs = urllib.parse.parse_qs(parsed.query)
+            tickers = [t.strip().upper() for t in (qs.get("tickers", [""])[0] or "").split(",") if t.strip()]
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.end_headers()
+            if not tickers:
+                self.wfile.write(json.dumps({"error": "冇提供股票代號"}).encode("utf-8"))
+                return
+            try:
+                self.wfile.write(json.dumps(compute_movers(tickers), ensure_ascii=False).encode("utf-8"))
+            except Exception as e:
+                self.wfile.write(json.dumps({"error": "掃描出錯: " + str(e)}).encode("utf-8"))
 
         def _handle_risk_return_api(self, parsed):
             """處理報告入面「Risk/Return」功能嘅 request。

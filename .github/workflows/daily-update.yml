@@ -1,7 +1,12 @@
 name: Daily market report update
 
 on:
-  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - market_channels.py
+      - report_template.html
+  workflow_dispatch:     # 仍然可以喺 Actions 頁手動撳 Run workflow
 
 permissions:
   contents: write
