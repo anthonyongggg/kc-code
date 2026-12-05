@@ -1,7 +1,15 @@
 #!/usr/bin/env python3
 # ============================================================================
 # market_channels.py
-# VERSION: v5.5
+# VERSION: v6.0
+#
+# 呢個版本改咗咩 (v6.0 相對於 v5.5) —— 大版本，全部改動喺 report_template.html 同 netlify/functions:
+#   1. 新增: 語言切換 (中文 / English)，右上角細掣；選擇會記住。切換會重新載入頁面，
+#      已加入嘅股票同當前模式會自動還原。
+#   2. 頂部大黃色橫幅改成左上角細細個版本標籤 (版本號喺呢個檔案嘅 SCRIPT_VERSION，每次更新都會升)。
+#   3. 新增: 價值投資 / 投資短炒 兩個模式；短炒掃描 (Top 5 升跌、Z 分數、市值門檻、1分鐘K線)。
+#   4. 新增: MSTR 區塊 (mNAV)、2年期對10年期孳息率倒掛圖、批量加股票、σ 排序、選股 AI 提示。
+#   5. 手機版面修正；deploy.bat 自動上載。
 #
 # 呢個版本改咗咩 (v5.5 相對於 v5.4) —— 修正真實bug + 支援同時
 # 搜尋多隻股票:
@@ -426,7 +434,7 @@ except ImportError:
 # 設定
 # ============================================================================
 
-SCRIPT_VERSION = "v5.5"
+SCRIPT_VERSION = "v6.0"
 
 DOCS_DIR = os.environ.get("MC_OUTPUT_DIR") or os.path.join(os.path.expanduser("~"), "Documents", "market_channels")
 os.makedirs(DOCS_DIR, exist_ok=True)
@@ -1711,7 +1719,7 @@ def main():
     print("CSV 檔案已儲存喺: " + DOCS_DIR)
     print("報告已產生: " + html_path)
     print("撳一撳任何一張圖就會全螢幕放大顯示 (保留十字準星追蹤)，撳右上角「X 關閉」返回。")
-    print("打開之後，頁面正中間上方應該見到金色橫幅寫住「這是 " + SCRIPT_VERSION + "」。")
+    print("打開之後，頁面最左上角應該見到細細個金色版本標籤「" + SCRIPT_VERSION + "」，右上角有「中文 / EN」語言切換。")
 
     if AUTO_OPEN_BROWSER:
         start_local_server_and_open(DOCS_DIR, LOCAL_SERVER_PORT, "market_channels_report.html")
