@@ -49,6 +49,8 @@ async function oneTicker(sym) {
   if (inP(lastT, pre)) session = "pre";
   else if (inP(lastT, reg)) session = "regular";
   else if (inP(lastT, post)) session = "post";
+  // 期貨 / 加密貨幣差唔多24小時交易，冇盤前盤後之分
+  if (/=F$|-USD$/.test(sym) || /FUTURE|CRYPTO/i.test(meta.instrumentType || "")) session = "continuous";
 
   let preVolume = 0, postVolume = 0;
   for (let i = 0; i < ts.length; i++) {

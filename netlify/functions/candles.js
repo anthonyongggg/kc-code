@@ -19,6 +19,7 @@ exports.handler = async (event) => {
       if (q.close[i] == null || q.high[i] == null || q.low[i] == null || q.open[i] == null) continue;
       const local = r.timestamp[i] + off;
       candles.push({
+        t: r.timestamp[i],
         m: Math.floor(((local % 86400) + 86400) % 86400 / 60),     // 當地時間嘅「第幾分鐘」(04:00 = 240)
         o: +q.open[i].toFixed(4), h: +q.high[i].toFixed(4), l: +q.low[i].toFixed(4), c: +q.close[i].toFixed(4),
         v: q.volume[i] || 0,
@@ -26,7 +27,8 @@ exports.handler = async (event) => {
     }
     if (!candles.length) throw new Error("冇有效分鐘數據");
     const prev = r.meta.chartPreviousClose != null ? r.meta.chartPreviousClose : r.meta.previousClose;
-    return json({ ticker, prevClose: prev == null ? null : prev, date: new Date((r.timestamp[0] + off) * 1000).toISOString().slice(0, 10), candles });
+    const continuous = /=F$|-USD$/.test(ticker) || /FUTURE|CRYPTO/i.test(r.meta.instrumentType || "");
+    return json({ ticker, mode: continuous ? "24h" : "session", gmtoffset: off, prevClose: prev == null ? null : prev, date: new Date((r.timestamp[0] + off) * 1000).toISOString().slice(0, 10), candles });
   } catch (e) {
     return json({ error: e.message });
   }

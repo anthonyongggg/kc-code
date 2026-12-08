@@ -1,7 +1,13 @@
 #!/usr/bin/env python3
 # ============================================================================
 # market_channels.py
-# VERSION: v6.0
+# VERSION: v6.1
+#
+# 呢個版本改咗咩 (v6.1 相對於 v6.0):
+#   1. 短炒掃描新增「期貨 / 指數 / 加密貨幣」榜 (黃金、白銀、原油、指數期貨、澳元期貨、BTC、ETH 等約39項)，
+#      各自有升跌 Top 3 同24小時 K 線。
+#   2. 新增「最低 |Z|」門檻 (預設 3)，同埋「Z 分數幾罕見」參考表 (睇幾耐先出現一次)。
+#   3. 呢個版本之前 (v6.0) 嘅改動見下面。
 #
 # 呢個版本改咗咩 (v6.0 相對於 v5.5) —— 大版本，全部改動喺 report_template.html 同 netlify/functions:
 #   1. 新增: 語言切換 (中文 / English)，右上角細掣；選擇會記住。切換會重新載入頁面，
@@ -434,7 +440,7 @@ except ImportError:
 # 設定
 # ============================================================================
 
-SCRIPT_VERSION = "v6.0"
+SCRIPT_VERSION = "v6.1"
 
 DOCS_DIR = os.environ.get("MC_OUTPUT_DIR") or os.path.join(os.path.expanduser("~"), "Documents", "market_channels")
 os.makedirs(DOCS_DIR, exist_ok=True)
@@ -923,6 +929,8 @@ def compute_mover(sym):
     last_ts = intra.index[-1]
     mins = last_ts.hour * 60 + last_ts.minute
     session = "pre" if 240 <= mins < 570 else "regular" if 570 <= mins < 960 else "post" if 960 <= mins < 1200 else "closed"
+    if sym.endswith("=F") or sym.endswith("-USD"):
+        session = "continuous"      # 期貨 / 加密貨幣差唔多24小時交易
     pre_vol = post_vol = 0
     for ts, v in zip(intra.index, intra["Volume"]):
         m = ts.hour * 60 + ts.minute
@@ -961,9 +969,12 @@ def compute_candles(sym):
     prev = daily[[d.date() < day for d in daily.index]]["Close"].dropna()
     candles = []
     for ts, row in intra.iterrows():
-        candles.append({"m": ts.hour * 60 + ts.minute, "o": round(float(row["Open"]), 4), "h": round(float(row["High"]), 4),
+        candles.append({"t": int(ts.timestamp()), "m": ts.hour * 60 + ts.minute, "o": round(float(row["Open"]), 4), "h": round(float(row["High"]), 4),
                         "l": round(float(row["Low"]), 4), "c": round(float(row["Close"]), 4), "v": int(row["Volume"])})
-    return {"ticker": sym, "prevClose": float(prev.iloc[-1]) if len(prev) else None, "date": str(day), "candles": candles}
+    continuous = sym.endswith("=F") or sym.endswith("-USD")
+    off = int(intra.index[-1].utcoffset().total_seconds()) if intra.index[-1].utcoffset() is not None else 0
+    return {"ticker": sym, "mode": "24h" if continuous else "session", "gmtoffset": off,
+            "prevClose": float(prev.iloc[-1]) if len(prev) else None, "date": str(day), "candles": candles}
 
 
 def compute_movers(tickers):

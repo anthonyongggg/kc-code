@@ -348,8 +348,10 @@
   <div class="trade-controls">
     <button id="trade-scan-btn" onclick="runTradeScan()">掃描今日異動股</button>
     <label style="font-family:var(--mono);font-size:0.78rem;color:var(--muted);">最低市值 <input id="trade-min-cap" type="number" min="0" step="1" value="10" onchange="rerenderTradeScan()" style="width:70px;background:#0f1115;border:1px solid var(--panel-border);border-radius:4px;color:var(--text);padding:6px 8px;font-family:var(--mono);font-size:0.8rem;"> 十億美元 (低過呢個數嘅唔會列出)</label>
+    <label style="font-family:var(--mono);font-size:0.78rem;color:var(--muted);">最低 |Z| <input id="trade-min-z" type="number" min="0" step="0.5" value="3" onchange="rerenderTradeScan()" style="width:60px;background:#0f1115;border:1px solid var(--panel-border);border-radius:4px;color:var(--text);padding:6px 8px;font-family:var(--mono);font-size:0.8rem;"> σ (低過呢個 |Z| 嘅唔會列出)</label>
     <span id="trade-scan-status">撳掣會掃描內置嘅大市值股名單，列出升得最多同跌得最多各 5 隻。</span>
   </div>
+  <details style="margin-bottom:14px;"><summary style="cursor:pointer;color:#8b8f99;font-family:var(--mono);font-size:0.78rem;">Z 分數幾罕見? (參考表)</summary><div id="z-ref-body" style="margin-top:8px;"></div></details>
   <div id="trade-scan-result"></div>
   <div class="rr-note" style="margin-top:14px;text-align:left;line-height:1.6;">
     Z 分數 = 今日升跌 ÷ 近 60 日日回報標準差，只代表「幾罕見」，唔代表一定會回調。「約幾日一次」按常態分佈估算，股市係肥尾分佈，實際極端行情會常見好多。
@@ -606,6 +608,7 @@ const I18N_EN = {
 "下載失敗": "Download failed",
 "計算失敗": "Calculation failed"
 };
+Object.assign(I18N_EN, {"最低 |Z|": "Min |Z|", "σ (低過呢個 |Z| 嘅唔會列出)": "σ (anything below this |Z| is hidden)", "Z 分數幾罕見? (參考表)": "How rare is a Z-score? (reference table)", "常態分佈下單邊機率": "One-sided probability (normal)", "單隻股票約幾日一次": "One stock: about once per (days)", "掃描全部股票，平均幾耐出現一隻": "Whole scan list: how often one shows up", "每日約 {0} 隻": "about {0} per day", "約每 {0} 日出現 1 隻": "about 1 every {0} trading days", "實際股市係肥尾分佈，真實頻率比表內更高；所以門檻要定得更高，並且最好用歷史數據回測驗證。": "Real markets have fat tails, so actual frequencies are higher than this table. Set a higher threshold and ideally backtest on historical data.", "只顯示 |Z| ≥ ": "Only showing |Z| ≥ ", "；今日最大 |Z|: ": "; today's largest |Z|: ", "。冇一隻達到呢個 |Z|，今日冇符合條件嘅機會。": ". Nothing reaches this |Z|, so there is no qualifying setup today.", "大市值股票": "Large-cap stocks", "期貨 / 指數 / 加密貨幣 (24小時)": "Futures / indices / crypto (24h)", "升得最多 Top 3": "Top 3 gainers", "跌得最多 Top 3": "Top 3 losers", "期貨 / 指數 / 加密貨幣 1 分鐘 K 線 (交易所時間，24小時)": "Futures / indices / crypto 1-minute candlesticks (exchange time, 24h)", " 1 分鐘 K 線 (交易所時間，24小時)": " 1-minute candlesticks (exchange time, 24h)", "24小時連續交易": "24h continuous", "名稱": "Name", " (交易所時間)": " (exchange time)", "黃金": "Gold", "白銀": "Silver", "白金": "Platinum", "鈀金": "Palladium", "銅": "Copper", "西德州原油": "WTI crude", "布蘭特原油": "Brent crude", "天然氣": "Natural gas", "標普500期貨": "S&P 500 futures", "納指期貨": "Nasdaq futures", "道指期貨": "Dow futures", "羅素2000期貨": "Russell 2000 futures", "美債10年期期貨": "10Y T-note futures", "美債30年期期貨": "30Y T-bond futures", "澳元期貨": "AUD futures", "歐元期貨": "EUR futures", "日圓期貨": "JPY futures", "英鎊期貨": "GBP futures", "玉米": "Corn", "大豆": "Soybeans", "小麥": "Wheat", "咖啡": "Coffee", "可可": "Cocoa", "標普500指數": "S&P 500 Index", "納斯達克100": "Nasdaq 100", "道瓊斯指數": "Dow Jones", "羅素2000": "Russell 2000", "恐慌指數VIX": "VIX", "恒生指數": "Hang Seng Index", "日經225": "Nikkei 225", "韓國KOSPI": "KOSPI", "英國富時100": "FTSE 100", "德國DAX": "DAX", "比特幣": "Bitcoin", "以太幣": "Ethereum", "狗狗幣": "Dogecoin"});
 const I18N_RE = new RegExp(Object.keys(I18N_EN).sort(function(a, b){ return b.length - a.length; })
   .map(function(k){ return k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }).join('|'), 'g');
 // 子字串替換 (最長優先)。中文版原樣返回；英文版將詞彙表入面有嘅中文換成英文。
@@ -1882,7 +1885,7 @@ function setMode(m){
 
 // 掃描名單 (大市值為主，想加減直接改呢個陣列)
 const TRADE_UNIVERSE = ['AAPL','MSFT','NVDA','AMZN','GOOGL','META','TSLA','AVGO','BRK-B','LLY','JPM','V','UNH','XOM','MA','COST','HD','PG','JNJ','ABBV','WMT','NFLX','BAC','CRM','ORCL','CVX','MRK','KO','AMD','PEP','TMO','LIN','ADBE','ACN','MCD','CSCO','ABT','WFC','DHR','TXN','QCOM','GE','AMGN','IBM','PM','CAT','VZ','INTU','ISRG','NOW','AMAT','NEE','DIS','PFE','SPGI','RTX','UBER','GS','LOW','HON','UNP','T','BKNG','AXP','BLK','PGR','SYK','ELV','TJX','COP','VRTX','MS','LMT','BSX','C','PLD','MDT','ADP','SCHW','CB','MMC','ETN','BMY','SBUX','GILD','MU','ADI','DE','CI','MDLZ','PANW','KLAC','SO','ICE','CME','MO','UPS','TMUS','YUM','KHC','MKC','FCN','CBZ','ZIM','MATX','MSTR','PLTR','COIN','SMCI','ARM','INTC'];
-const SESSION_LABEL = {pre:tr('盤前'), regular:tr('盤中'), post:tr('盤後'), closed:tr('休市 (上個交易日)')};
+const SESSION_LABEL = {continuous: tr('24小時連續交易'), pre:tr('盤前'), regular:tr('盤中'), post:tr('盤後'), closed:tr('休市 (上個交易日)')};
 
 function fmtCap(v){
   if(v == null || !isFinite(v)) return '—';
@@ -1899,44 +1902,92 @@ function fmtOnceEvery(p){
   return tr('約{0}日一次').replace('{0}', String(Math.max(1, Math.round(days))));
 }
 
-function moversTable(title, rows, color){
+function normTail(z){   // 標準常態一邊尾部機率 P(Z > z)
+  const d = Math.exp(-z * z / 2) / Math.sqrt(2 * Math.PI);
+  if(z >= 3) return d / z * (1 - 1 / (z * z) + 3 / Math.pow(z, 4));
+  const k = 1 / (1 + 0.2316419 * z);
+  return d * k * (0.31938153 + k * (-0.356563782 + k * (1.781477937 + k * (-1.821255978 + k * 1.330274429))));
+}
+
+function renderZRef(){
+  const body = document.getElementById('z-ref-body');
+  if(!body) return;
+  const N = TRADE_UNIVERSE.length;
+  const rows = [2, 2.33, 2.58, 3, 3.5, 4, 5].map(function(z){
+    const p = normTail(z), lam = N * p;
+    const scan = lam >= 1 ? tr('每日約 {0} 隻').replace('{0}', lam.toFixed(1)) : tr('約每 {0} 日出現 1 隻').replace('{0}', Math.round(1 / lam).toLocaleString());
+    return '<tr><td>' + z + 'σ</td><td>' + (p >= 0.001 ? (p * 100).toFixed(2) + '%' : p.toExponential(1)) + '</td><td>' + Math.round(1 / p).toLocaleString() + '</td><td>' + scan + '</td></tr>';
+  }).join('');
+  body.innerHTML = '<div class="trade-table-wrap"><table><thead><tr><th>|Z|</th><th>' + tr('常態分佈下單邊機率') + '</th><th>' + tr('單隻股票約幾日一次') + '</th><th>' + tr('掃描全部股票，平均幾耐出現一隻') + ' (N=' + N + ')</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
+    '<div style="margin-top:8px;font-family:var(--mono);font-size:0.72rem;color:#8b8f99;">' + tr('實際股市係肥尾分佈，真實頻率比表內更高；所以門檻要定得更高，並且最好用歷史數據回測驗證。') + '</div>';
+}
+
+// 期貨 / 指數 / 加密貨幣: [Yahoo 代號, 中文名]。想加減直接改呢個陣列。
+const MACRO_LIST = [['GC=F','黃金'],['SI=F','白銀'],['PL=F','白金'],['PA=F','鈀金'],['HG=F','銅'],['CL=F','西德州原油'],['BZ=F','布蘭特原油'],['NG=F','天然氣'],
+  ['ES=F','標普500期貨'],['NQ=F','納指期貨'],['YM=F','道指期貨'],['RTY=F','羅素2000期貨'],['ZN=F','美債10年期期貨'],['ZB=F','美債30年期期貨'],
+  ['6A=F','澳元期貨'],['6E=F','歐元期貨'],['6J=F','日圓期貨'],['6B=F','英鎊期貨'],['ZC=F','玉米'],['ZS=F','大豆'],['ZW=F','小麥'],['KC=F','咖啡'],['CC=F','可可'],
+  ['^GSPC','標普500指數'],['^NDX','納斯達克100'],['^DJI','道瓊斯指數'],['^RUT','羅素2000'],['^VIX','恐慌指數VIX'],['^HSI','恒生指數'],['^N225','日經225'],['^KS11','韓國KOSPI'],['^FTSE','英國富時100'],['^GDAXI','德國DAX'],
+  ['BTC-USD','比特幣'],['ETH-USD','以太幣'],['SOL-USD','Solana'],['XRP-USD','XRP'],['BNB-USD','BNB'],['DOGE-USD','狗狗幣']];
+const MACRO_NAME = {}; MACRO_LIST.forEach(function(x){ MACRO_NAME[x[0]] = x[1]; });
+const MACRO_SYMS = MACRO_LIST.map(function(x){ return x[0]; });
+
+function moversTable(title, rows, color, macro){
   if(rows.length === 0) return '<div class="trade-table-wrap"><h3>' + title + tr('</h3><div style="color:#8b8f99;font-family:monospace;font-size:0.76rem;">冇符合嘅股票</div></div>');
-  let html = '<div class="trade-table-wrap"><h3 style="color:' + color + ';">' + title + '</h3><table><thead><tr>' +
-    tr('<th>代號</th><th>現價</th><th>市值</th><th>升跌%</th><th>時段</th><th>日波幅σ(60日)</th><th>Z分數</th><th>常態下機率</th><th>盤前/後量</th></tr></thead><tbody>');
+  let html = '<div class="trade-table-wrap"><h3 style="color:' + color + ';">' + title + '</h3><table><thead><tr>' + (macro
+    ? tr('<th>代號</th><th>名稱</th><th>現價</th><th>升跌%</th><th>時段</th><th>日波幅σ(60日)</th><th>Z分數</th><th>常態下機率</th></tr></thead><tbody>')
+    : tr('<th>代號</th><th>現價</th><th>市值</th><th>升跌%</th><th>時段</th><th>日波幅σ(60日)</th><th>Z分數</th><th>常態下機率</th><th>盤前/後量</th></tr></thead><tbody>'));
   rows.forEach(function(r){
     const absZ = r.z == null ? 0 : Math.abs(r.z);
     const zColor = absZ >= 3 ? '#c9605a' : absZ >= 2 ? '#d4a24c' : '#8b8f99';
     const ext = r.session === 'pre' ? r.preVolume : r.session === 'post' ? r.postVolume : (r.preVolume + r.postVolume);
     html += '<tr><td style="color:#e8e6df;font-weight:700;">' + r.ticker + '</td>' +
+      (macro ? '<td>' + tr(MACRO_NAME[r.ticker] || '') + '</td>' : '') +
       '<td>' + formatNum(r.last) + '</td>' +
-      '<td>' + fmtCap(r.marketCap) + '</td>' +
+      (macro ? '' : '<td>' + fmtCap(r.marketCap) + '</td>') +
       '<td style="color:' + color + ';">' + (r.movePct >= 0 ? '+' : '') + r.movePct.toFixed(2) + '%</td>' +
       '<td>' + (SESSION_LABEL[r.session] || r.session) + '</td>' +
       '<td>' + (r.sigmaPct == null ? '—' : r.sigmaPct.toFixed(2) + '%') + '</td>' +
       '<td style="color:' + zColor + ';">' + (r.z == null ? '—' : (r.z >= 0 ? '+' : '') + r.z.toFixed(1) + 'σ') + '</td>' +
       '<td>' + fmtOnceEvery(r.probOneSided) + '</td>' +
-      '<td>' + fmtVol(ext) + '</td></tr>';
+      (macro ? '' : '<td>' + fmtVol(ext) + '</td>') + '</tr>';
   });
   return html + '</tbody></table></div>';
 }
 
 function renderMovers(all, errors, startedAt){
   const minCap = (parseFloat((document.getElementById('trade-min-cap') || {}).value) || 0) * 1e9;
+  const minZ = parseFloat((document.getElementById('trade-min-z') || {}).value) || 0;
   const valid = all.filter(function(r){ return typeof r.movePct === 'number' && isFinite(r.movePct); });
+  const stocks = valid.filter(function(r){ return r.group !== 'macro'; });
+  const macros = valid.filter(function(r){ return r.group === 'macro'; });
   // 市值攞唔到 (null) 嘅照樣列出，因為唔知就唔應該當作太細
-  const ok = valid.filter(function(r){ return r.marketCap == null || r.marketCap >= minCap; });
-  const excluded = valid.length - ok.length, unknownCap = ok.filter(function(r){ return r.marketCap == null; }).length;
-  ok.sort(function(a, b){ return b.movePct - a.movePct; });
-  const ups = ok.filter(function(r){ return r.movePct > 0; }).slice(0, 5);
-  const downs = ok.filter(function(r){ return r.movePct < 0; }).slice(-5).reverse();
+  const capOk = stocks.filter(function(r){ return r.marketCap == null || r.marketCap >= minCap; });
+  const excluded = stocks.length - capOk.length, unknownCap = capOk.filter(function(r){ return r.marketCap == null; }).length;
+  const zOk = function(r){ return minZ === 0 || (r.z != null && Math.abs(r.z) >= minZ); };
+  function top(list, n){
+    const ok = list.filter(zOk).sort(function(a, b){ return b.movePct - a.movePct; });
+    return {ups: ok.filter(function(r){ return r.movePct > 0; }).slice(0, n), downs: ok.filter(function(r){ return r.movePct < 0; }).slice(-n).reverse()};
+  }
+  const s = top(capOk, 5), m = top(macros, 3);
+  let maxZ = null;
+  capOk.concat(macros).forEach(function(r){ if(r.z != null && (maxZ == null || Math.abs(r.z) > Math.abs(maxZ.z))) maxZ = r; });
+  const none = (s.ups.length + s.downs.length + m.ups.length + m.downs.length) === 0;
+  const zNote = minZ > 0 ? '<div class="rr-note" style="margin-bottom:12px;text-align:left;">' + tr('只顯示 |Z| ≥ ') + minZ +
+    tr('；今日最大 |Z|: ') + (maxZ ? maxZ.ticker + ' ' + (maxZ.z >= 0 ? '+' : '') + maxZ.z.toFixed(1) + 'σ' : '—') +
+    (none ? tr('。冇一隻達到呢個 |Z|，今日冇符合條件嘅機會。') : '') + '</div>' : '';
+  const hd = function(txt){ return '<h3 style="margin:10px 0 8px;font-size:1rem;color:#d4a24c;">' + txt + '</h3>'; };
   const box = document.getElementById('trade-scan-result');
-  box.innerHTML = '<div class="trade-tables">' + moversTable(tr('升得最多 Top 5'), ups, '#6fae7c') + moversTable(tr('跌得最多 Top 5'), downs, '#c9605a') + '</div>' +
-    tr('<h3 style="margin:18px 0 0;font-size:0.95rem;">1 分鐘 K 線 (美東時間，含盤前盤後；先升後跌，撳圖放大)</h3><div class="trade-candle-grid" id="trade-candle-grid"></div>');
-  loadCandleCharts(ups.concat(downs));
+  box.innerHTML = zNote +
+    hd(tr('大市值股票')) + '<div class="trade-tables">' + moversTable(tr('升得最多 Top 5'), s.ups, '#6fae7c') + moversTable(tr('跌得最多 Top 5'), s.downs, '#c9605a') + '</div>' +
+    hd(tr('期貨 / 指數 / 加密貨幣 (24小時)')) + '<div class="trade-tables">' + moversTable(tr('升得最多 Top 3'), m.ups, '#6fae7c', true) + moversTable(tr('跌得最多 Top 3'), m.downs, '#c9605a', true) + '</div>' +
+    tr('<h3 style="margin:18px 0 0;font-size:0.95rem;">1 分鐘 K 線 (美東時間，含盤前盤後；先升後跌，撳圖放大)</h3><div class="trade-candle-grid" id="trade-candle-grid"></div>') +
+    tr('<h3 style="margin:18px 0 0;font-size:0.95rem;">期貨 / 指數 / 加密貨幣 1 分鐘 K 線 (交易所時間，24小時)</h3><div class="trade-candle-grid" id="trade-candle-grid-macro"></div>');
+  loadCandleCharts(s.ups.concat(s.downs), 'trade-candle-grid', 'candle-');
+  loadCandleCharts(m.ups.concat(m.downs), 'trade-candle-grid-macro', 'mcandle-');
   const status = document.getElementById('trade-scan-status');
   status.style.color = errors.length ? '#d4a24c' : '#6fae7c';
-  status.textContent = tr('掃描完成 ') + startedAt + tr(' · 成功 ') + valid.length + '/' + TRADE_UNIVERSE.length + tr(' 隻') +
-    (minCap > 0 ? tr(' · 市值 ≥ $') + (minCap/1e9) + tr('B: 保留 ') + ok.length + tr(' 隻、排除 ') + excluded + tr(' 隻') : '') +
+  status.textContent = tr('掃描完成 ') + startedAt + tr(' · 成功 ') + valid.length + '/' + (TRADE_UNIVERSE.length + MACRO_SYMS.length) + tr(' 隻') +
+    (minCap > 0 ? tr(' · 市值 ≥ $') + (minCap/1e9) + tr('B: 保留 ') + capOk.length + tr(' 隻、排除 ') + excluded + tr(' 隻') : '') +
     (unknownCap ? ' · ' + unknownCap + tr(' 隻攞唔到市值 (顯示「—」，照樣列出)') : '') +
     (errors.length ? tr(' · 失敗 ') + errors.length + tr(' 隻 (例如: ') + errors.slice(0, 3).join('；') + ')' : '');
 }
@@ -1948,32 +1999,33 @@ async function runTradeScan(){
   const btn = document.getElementById('trade-scan-btn'), status = document.getElementById('trade-scan-status');
   btn.disabled = true;
   document.getElementById('trade-scan-result').innerHTML = '';
-  const chunks = [];
-  for(let i = 0; i < TRADE_UNIVERSE.length; i += 15) chunks.push(TRADE_UNIVERSE.slice(i, i + 15));
+  const tasks = [];
+  for(let i = 0; i < TRADE_UNIVERSE.length; i += 15) tasks.push({syms: TRADE_UNIVERSE.slice(i, i + 15), group: 'stock'});
+  for(let i = 0; i < MACRO_SYMS.length; i += 15) tasks.push({syms: MACRO_SYMS.slice(i, i + 15), group: 'macro'});
   const all = [], errors = [];
   let next = 0, doneChunks = 0;
   const startedAt = new Date().toLocaleTimeString();
   async function worker(){
-    while(next < chunks.length){
-      const chunk = chunks[next++];
+    while(next < tasks.length){
+      const task = tasks[next++];
       try {
         let data = null;
         for(let attempt = 0; attempt < 2 && !data; attempt++){
           try {
-            const resp = await fetch('/api/movers?tickers=' + encodeURIComponent(chunk.join(',')));
+            const resp = await fetch('/api/movers?tickers=' + encodeURIComponent(task.syms.join(',')));
             data = await resp.json();
           } catch(e){ if(attempt === 0) await sleepMs(1500); }
         }
         if(!data) throw new Error(tr('伺服器冇返回有效數據'));
         if(data.error) throw new Error(data.error);
-        (data.results || []).forEach(function(r){ all.push(r); });
+        (data.results || []).forEach(function(r){ r.group = task.group; all.push(r); });
         (data.errors || []).forEach(function(e){ errors.push(e); });
       } catch(e){
-        chunk.forEach(function(t){ errors.push(t + ': ' + tr(String(e.message || e))); });
+        task.syms.forEach(function(t){ errors.push(t + ': ' + tr(String(e.message || e))); });
       }
       doneChunks++;
       status.style.color = '#8b8f99';
-      status.textContent = tr('掃描緊 ') + doneChunks + '/' + chunks.length + tr(' 批 (') + all.length + tr(' 隻完成) ...');
+      status.textContent = tr('掃描緊 ') + doneChunks + '/' + tasks.length + tr(' 批 (') + all.length + tr(' 隻完成) ...');
     }
   }
   await Promise.all([worker(), worker(), worker()]);
@@ -1982,6 +2034,7 @@ async function runTradeScan(){
   btn.disabled = false;
   tradeScanRunning = false;
 }
+
 
 // ================== 長線: σ 位置排序 + 選股 AI 提示 ==================
 let topSeq = 0;               // 搜尋加入嘅新卡片排喺最頂，seq 越細越前
@@ -2118,9 +2171,11 @@ document.getElementById('ticker-search-input').addEventListener('paste', functio
 // ================== 1 分鐘 K 線 (短炒掃描) ==================
 const candleState = {};
 const candleCache = {};
-const CANDLE_M0 = 240, CANDLE_M1 = 1200;   // 美東 04:00 - 20:00 (盤前 + 正常 + 盤後)
+const CANDLE_M0 = 240, CANDLE_M1 = 1200;   // 股票: 美東 04:00 - 20:00 (盤前 + 正常 + 盤後)
 
 function minLabel(m){ return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); }
+function clockOf(k, off){ return new Date((k + off) * 1000).toISOString().slice(11, 16); }
+function stampOf(k, off){ return new Date((k + off) * 1000).toISOString().slice(5, 16).replace('T', ' '); }
 
 function drawCandles(canvasId, data, hoverIdx){
   const canvas = document.getElementById(canvasId);
@@ -2131,38 +2186,40 @@ function drawCandles(canvasId, data, hoverIdx){
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.scale(dpr, dpr); ctx.clearRect(0, 0, W, H);
   const padL = 62, padR = 12, padT = 20, padB = 24;
   const plotW = Math.max(10, W - padL - padR), plotH = Math.max(10, H - padT - padB);
-  const cs = data.candles;
+  const cs = data.candles, is24 = data.mode === '24h', off = data.gmtoffset || 0;
+  const keyOf = function(c){ return is24 ? c.t : c.m; };
+  let D0 = CANDLE_M0, D1 = CANDLE_M1;
+  if(is24){ D0 = cs[0].t; D1 = Math.max(cs[cs.length - 1].t, D0 + 1); }
   let lo = Infinity, hi = -Infinity;
   cs.forEach(function(c){ if(c.l < lo) lo = c.l; if(c.h > hi) hi = c.h; });
   if(data.prevClose){ lo = Math.min(lo, data.prevClose); hi = Math.max(hi, data.prevClose); }
   const pad = (hi - lo) * 0.05 || hi * 0.01; lo -= pad; hi += pad;
-  const xOf = function(m){ return padL + (m - CANDLE_M0) / (CANDLE_M1 - CANDLE_M0) * plotW; };
+  const xOf = function(k){ return padL + (k - D0) / (D1 - D0) * plotW; };
   const yOf = function(v){ return padT + (hi - v) / (hi - lo) * plotH; };
-  candleState[canvasId] = {padL: padL, plotW: plotW};
+  candleState[canvasId] = {padL: padL, plotW: plotW, D0: D0, D1: D1, is24: is24};
 
-  // 盤前 / 盤後 底色
-  ctx.fillStyle = 'rgba(91,143,212,0.08)';
-  ctx.fillRect(xOf(240), padT, xOf(570) - xOf(240), plotH);
-  ctx.fillRect(xOf(960), padT, xOf(1200) - xOf(960), plotH);
-  ctx.font = '10px monospace'; ctx.textAlign = 'center'; ctx.fillStyle = '#8b8f99';
-  ctx.fillText(tr('盤前'), (xOf(240) + xOf(570)) / 2, padT - 6);
-  ctx.fillText(tr('盤中'), (xOf(570) + xOf(960)) / 2, padT - 6);
-  ctx.fillText(tr('盤後'), (xOf(960) + xOf(1200)) / 2, padT - 6);
-
-  // 格線 + Y 軸價錢
+  if(!is24){   // 盤前 / 盤後 底色 (24小時資產冇呢樣嘢)
+    ctx.fillStyle = 'rgba(91,143,212,0.08)';
+    ctx.fillRect(xOf(240), padT, xOf(570) - xOf(240), plotH);
+    ctx.fillRect(xOf(960), padT, xOf(1200) - xOf(960), plotH);
+    ctx.font = '10px monospace'; ctx.textAlign = 'center'; ctx.fillStyle = '#8b8f99';
+    ctx.fillText(tr('盤前'), (xOf(240) + xOf(570)) / 2, padT - 6);
+    ctx.fillText(tr('盤中'), (xOf(570) + xOf(960)) / 2, padT - 6);
+    ctx.fillText(tr('盤後'), (xOf(960) + xOf(1200)) / 2, padT - 6);
+  }
+  ctx.font = '10px monospace'; ctx.fillStyle = '#8b8f99';
   ctx.strokeStyle = '#2b2f38'; ctx.lineWidth = 1; ctx.textAlign = 'right';
   niceLinearTicks(lo, hi, 5).forEach(function(v){
     const y = yOf(v); if(y < padT - 1 || y > padT + plotH + 1) return;
     ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke();
     ctx.fillText(formatNum(v), padL - 6, y + 3);
   });
-  // X 軸時間 + 時段分界線
   ctx.textAlign = 'center';
-  for(let m = 240; m <= 1200; m += 120) ctx.fillText(minLabel(m), xOf(m), H - 8);
+  if(is24){ for(let i = 0; i <= 5; i++){ const k = D0 + (D1 - D0) * i / 5; ctx.fillText(clockOf(k, off), xOf(k), H - 8); } }
+  else { for(let m = 240; m <= 1200; m += 120) ctx.fillText(minLabel(m), xOf(m), H - 8); }
   ctx.setLineDash([3, 3]);
-  [570, 960].forEach(function(m){ ctx.beginPath(); ctx.moveTo(xOf(m), padT); ctx.lineTo(xOf(m), padT + plotH); ctx.stroke(); });
+  if(!is24) [570, 960].forEach(function(m){ ctx.beginPath(); ctx.moveTo(xOf(m), padT); ctx.lineTo(xOf(m), padT + plotH); ctx.stroke(); });
 
-  // 上日收市線
   if(data.prevClose){
     ctx.strokeStyle = 'rgba(212,162,76,0.8)';
     ctx.beginPath(); ctx.moveTo(padL, yOf(data.prevClose)); ctx.lineTo(W - padR, yOf(data.prevClose)); ctx.stroke();
@@ -2171,10 +2228,9 @@ function drawCandles(canvasId, data, hoverIdx){
   }
   ctx.setLineDash([]);
 
-  // K 線
-  const bw = Math.max(1, plotW / (CANDLE_M1 - CANDLE_M0) * 0.7);
+  const bw = Math.max(1, plotW / (is24 ? cs.length : (CANDLE_M1 - CANDLE_M0)) * 0.7);
   cs.forEach(function(c){
-    const x = xOf(c.m), up = c.c >= c.o;
+    const x = xOf(keyOf(c)), up = c.c >= c.o;
     ctx.strokeStyle = ctx.fillStyle = up ? '#6fae7c' : '#c9605a';
     ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(x, yOf(c.h)); ctx.lineTo(x, yOf(c.l)); ctx.stroke();
@@ -2182,14 +2238,14 @@ function drawCandles(canvasId, data, hoverIdx){
     ctx.fillRect(x - bw / 2, yTop, bw, Math.max(1, yBot - yTop));
   });
 
-  // 十字準星 + OHLC 資訊
   if(hoverIdx != null && cs[hoverIdx]){
-    const c = cs[hoverIdx], x = xOf(c.m), y = yOf(c.c);
+    const c = cs[hoverIdx], x = xOf(keyOf(c)), y = yOf(c.c);
     ctx.strokeStyle = 'rgba(212,162,76,0.6)'; ctx.setLineDash([3, 3]);
     ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, padT + plotH); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke();
     ctx.setLineDash([]);
     const chg = data.prevClose ? ((c.c / data.prevClose - 1) * 100) : null;
-    const lines = [minLabel(c.m) + tr(' (美東)'), tr('開 ') + formatNum(c.o) + tr('  高 ') + formatNum(c.h), tr('低 ') + formatNum(c.l) + tr('  收 ') + formatNum(c.c),
+    const lines = [is24 ? stampOf(c.t, off) + tr(' (交易所時間)') : minLabel(c.m) + tr(' (美東)'),
+                   tr('開 ') + formatNum(c.o) + tr('  高 ') + formatNum(c.h), tr('低 ') + formatNum(c.l) + tr('  收 ') + formatNum(c.c),
                    tr('量 ') + fmtVol(c.v) + (chg == null ? '' : tr('  較上日 ') + (chg >= 0 ? '+' : '') + chg.toFixed(2) + '%')];
     ctx.font = '11px monospace';
     const bwid = Math.max.apply(null, lines.map(function(l){ return ctx.measureText(l).width; })) + 14, bh = lines.length * 15 + 8;
@@ -2207,10 +2263,10 @@ function attachCandleHover(canvasId, data){
   canvas.onmousemove = function(e){
     const st = candleState[canvasId]; if(!st) return;
     const px = e.clientX - canvas.getBoundingClientRect().left;
-    const m = CANDLE_M0 + (px - st.padL) / st.plotW * (CANDLE_M1 - CANDLE_M0);
+    const k = st.D0 + (px - st.padL) / st.plotW * (st.D1 - st.D0);
     let best = -1, bd = Infinity;
-    data.candles.forEach(function(c, i){ const d = Math.abs(c.m - m); if(d < bd){ bd = d; best = i; } });
-    drawCandles(canvasId, data, bd <= 15 ? best : null);
+    data.candles.forEach(function(c, i){ const d = Math.abs((st.is24 ? c.t : c.m) - k); if(d < bd){ bd = d; best = i; } });
+    drawCandles(canvasId, data, bd <= (st.D1 - st.D0) / 40 ? best : null);
   };
   canvas.onmouseleave = function(){ drawCandles(canvasId, data, null); };
   if(canvasId === 'fullscreen-canvas'){   // 手機: 全螢幕入面用手指拖動睇十字準星 (細圖保持可以正常捲動頁面)
@@ -2224,21 +2280,22 @@ function attachCandleHover(canvasId, data){
   }
 }
 
-async function loadCandleCharts(list){
-  const grid = document.getElementById('trade-candle-grid');
+async function loadCandleCharts(list, gridId, prefix){
+  const grid = document.getElementById(gridId);
   if(!grid) return;
   grid.innerHTML = list.map(function(r, i){
     const up = r.movePct >= 0, col = up ? '#6fae7c' : '#c9605a';
-    return '<div class="trade-candle-card"><div class="tc-title"><b style="color:#e8e6df;">' + r.ticker + '</b> <span style="color:' + col + ';">' +
+    return '<div class="trade-candle-card"><div class="tc-title"><b style="color:#e8e6df;">' + r.ticker + '</b>' +
+      (MACRO_NAME[r.ticker] ? ' ' + tr(MACRO_NAME[r.ticker]) : '') + ' <span style="color:' + col + ';">' +
       (up ? '+' : '') + r.movePct.toFixed(2) + '%</span> · ' + (SESSION_LABEL[r.session] || r.session) +
-      (r.z == null ? '' : ' · Z ' + (r.z >= 0 ? '+' : '') + r.z.toFixed(1) + 'σ') + tr(' · 市值 ') + fmtCap(r.marketCap) + '</div>' +
-      tr('<div class="chartwrap"><span class="chart-click-hint">點擊放大</span><canvas id="candle-') + i + '" height="240"></canvas></div></div>';
+      (r.z == null ? '' : ' · Z ' + (r.z >= 0 ? '+' : '') + r.z.toFixed(1) + 'σ') + (r.marketCap != null ? tr(' · 市值 ') + fmtCap(r.marketCap) : '') + '</div>' +
+      '<div class="chartwrap"><span class="chart-click-hint">' + tr('點擊放大') + '</span><canvas id="' + prefix + i + '" height="240"></canvas></div></div>';
   }).join('');
   let next = 0;
   async function worker(){
     while(next < list.length){
       const i = next++, r = list[i];
-      const canvas = document.getElementById('candle-' + i);
+      const canvas = document.getElementById(prefix + i);
       try {
         let data = candleCache[r.ticker];
         if(!data){
@@ -2247,10 +2304,10 @@ async function loadCandleCharts(list){
           if(data.error) throw new Error(data.error);
           candleCache[r.ticker] = data;
         }
-        drawCandles('candle-' + i, data, null);
-        attachCandleHover('candle-' + i, data);
+        drawCandles(prefix + i, data, null);
+        attachCandleHover(prefix + i, data);
         canvas.addEventListener('click', function(){
-          openFullscreen(r.ticker + tr(' 1 分鐘 K 線 (美東時間，含盤前盤後)'), false, {candles: data});
+          openFullscreen(r.ticker + (data.mode === '24h' ? tr(' 1 分鐘 K 線 (交易所時間，24小時)') : tr(' 1 分鐘 K 線 (美東時間，含盤前盤後)')), false, {candles: data});
         });
       } catch(e){
         if(canvas && canvas.parentElement) canvas.parentElement.innerHTML = '<div style="color:#c9605a;font-family:monospace;font-size:0.75rem;">' + r.ticker + tr(' K 線載入失敗: ') + tr(String(e.message || e)) + '</div>';
@@ -2263,6 +2320,7 @@ async function loadCandleCharts(list){
 // ================== 語言初始化 (放最尾，等所有元素都已經存在) ==================
 (function(){
   document.documentElement.lang = (LANG === 'en') ? 'en' : 'zh-Hant';
+  renderZRef();
   const bz = document.getElementById('lang-btn-zh'), be = document.getElementById('lang-btn-en');
   if(bz) bz.classList.toggle('active', LANG !== 'en');
   if(be) be.classList.toggle('active', LANG === 'en');
